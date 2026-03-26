@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>正方體展開圖｜真實摺疊（鉸鏈＋碰撞避免＋保留縫隙）</title>
+
+<!-- GitHub Pages / modern browsers: stable module resolution -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  :root{
+    --bg:#070b18;
+    --text:#eef3ff;
+    --muted:#b7c2e6;
+    --accent:#7aa2ff;
+    --good:#41d18a;
+    --bad:#ff5d6c;
+
+    --radius:16px;
+    --shadow: 0 18px 55px rgba(0,0,0,.45);
+
+    --cell:34px;
+    --gridN:9;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0;
+    font-family: system-ui, -apple-system, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background:
+      radial-gradient(1000px 700px at 25% 0%, rgba(122,162,255,.22), transparent 55%),
+      radial-gradient(800px 500px at 70% 10%, rgba(65,209,138,.12), transparent 55%),
+      var(--bg);
+    color:var(--text);
+  }
+  header{ max-width:1250px; margin:0 auto; padding:18px 16px 10px; }
+  h1{ margin:0 0 6px; font-size:20px; letter-spacing:.3px; }
+  .sub{ margin:0; color:var(--muted); font-size:14px; line-height:1.5; }
+
+  main{ max-width:1250px; margin:0 auto; padding:14px 16px 30px; display:grid; gap:14px; }
+  .grid2{ display:grid; grid-template-columns: 430px 1fr; gap:14px; }
+  @media (max-width: 980px){ .grid2{ grid-template-columns: 1fr; } }
+
+  .card{
+    background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+    border:1px solid rgba(255,255,255,.10);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow:hidden;
+  }
+  .cardHeader{
+    padding:12px 14px;
+    border-bottom:1px solid rgba(255,255,255,.10);
+    display:flex; justify-content:space-between; align-items:center; gap:12px;
+    background: rgba(0,0,0,.14);
+  }
+  .cardHeader h2{ margin:0; font-size:15px; letter-spacing:.2px; }
+  .cardBody{ padding:14px; }
+
+  .pill{
+    display:inline-flex; gap:8px; align-items:center;
+    padding:6px 10px;
+    border-radius:999px;
+    border:1px solid rgba(255,255,255,.12);
+    background: rgba(0,0,0,.14);
+    font-size:12px;
+    color:var(--muted);
+    white-space:nowrap;
+  }
+  .muted{ color:var(--muted); }
+
+  button{
+    border:1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.06);
+    color:var(--text);
+    padding:10px 12px;
+    border-radius:12px;
+    cursor:pointer;
+    transition:.15s ease;
+    font-size:14px;
+  }
+  button:hover{ background: rgba(255,255,255,.10); }
+  button.primary{ border-color: rgba(122,162,255,.55); background: rgba(122,162,255,.18); }
+  button.good{ border-color: rgba(65,209,138,.55); background: rgba(65,209,138,.12); }
+
+  .btnRow{ display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+
+  .status{
+    margin-top:10px;
+    padding:10px 12px;
+    border-radius:12px;
+    border:1px solid rgba(255,255,255,.10);
+    background: rgba(0,0,0,.14);
+    line-height:1.55;
+    color:var(--muted);
+    min-height: 56px;
+  }
+  .status b{ color: var(--text); }
+  .ok{ color: var(--good); font-weight:900; }
+  .no{ color: var(--bad); font-weight:900; }
+
+  /* 2D editor */
+  .net2d{
+    display:grid;
+    grid-template-columns: repeat(var(--gridN), var(--cell));
+    grid-template-rows: repeat(var(--gridN), var(--cell));
+    border-radius: 16px;
+    border:1px solid rgba(255,255,255,.10);
+    background: rgba(0,0,0,.16);
+    padding: 10px;
+    width: fit-content;
+    user-select:none;
+    touch-action: manipulation;
+  }
+  .sq{ width:var(--cell); height:var(--cell); border-radius:10px; position:relative; cursor:pointer; }
+  .sq::after{ content:""; position:absolute; inset:0; border-radius:10px; border:1px solid rgba(255,255,255,.06); }
+  .sq.on{
+    background: linear-gradient(180deg, rgba(122,162,255,.46), rgba(122,162,255,.12));
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.25);
+  }
+  .sq.on::after{ border-color: rgba(122,162,255,.62); }
+
+  /* slider */
+  .sliderRow{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  input[type="range"]{ width: min(680px, 100%); }
+  .valPill{ min-width: 150px; text-align:center; }
+
+  /* canvas view */
+  .view{
+    height: 590px;
+    border-radius: 16px;
+    border:1px solid rgba(255,255,255,.10);
+    background: rgba(0,0,0,.14);
+    overflow:hidden;
+    position:relative;
+  }
+  canvas{ display:block; width:100%; height:100%; }
+  .overlayHint{
+    position:absolute; left:12px; bottom:12px;
+    padding:8px 10px;
+    border-radius:12px;
+    border:1px solid rgba(255,255,255,.10);
+    background: rgba(0,0,0,.22);
+    color: var(--muted);
+    font-size: 13px;
+    max-width: calc(100% - 24px);
+    line-height:1.45;
+  }
+  .overlayHint strong{ color: var(--text); }
+</style>
+</head>
+
+<body>
+<header>
+  <h1>正方體展開圖｜真實摺疊（共享邊不撕裂・避免穿插・保留縫隙）</h1>
+  <p class="sub">GitHub Pages 版：選 6 格 → 建立 3D → 拖動滑桿。0–70% 立四側，70–100% 蓋最後一面（像厚紙板折盒）。</p>
+</header>
+
+<main class="grid2">
+  <section class="card">
+    <div class="cardHeader">
+      <h2>自由選格（6 格）</h2>
+      <div class="pill">已選 <span id="count" style="font-weight:900;">0</span> / 6</div>
+    </div>
+    <div class="cardBody">
+      <div class="muted">點選格子可開/關；6 格必須以「邊」相連。</div>
+
+      <div id="editor" class="net2d" style="--gridN:9" aria-label="展開圖編輯格"></div>
+
+      <div class="btnRow">
+        <button class="primary" id="btnBuild" type="button">檢查並建立 3D</button>
+        <button id="btnClear" type="button">清除</button>
+        <button class="good" id="btnRandomValid" type="button">隨機可摺圖樣</button>
+      </div>
+
+      <div id="status" class="status"><b>提示：</b>選好 6 格後按「檢查並建立 3D」。</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="cardHeader">
+      <h2>3D 摺疊視窗</h2>
+      <span class="pill">拖曳旋轉視角</span>
+    </div>
+    <div class="cardBody">
+      <div class="view" id="view">
+        <canvas id="c"></canvas>
+        <div class="overlayHint" id="hint"><strong>載入中…</strong> 如果很久沒出現 3D，請確認網路可連線到 jsDelivr。</div>
+      </div>
+
+      <div class="sliderRow">
+        <input id="slider" type="range" min="0" max="100" value="0" disabled />
+        <span class="pill valPill">摺疊：<span id="val">0</span>%</span>
+        <button id="btnResetView" type="button">重置視角</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+/* =========================
+   Robust single-module app
+   ========================= */
+let THREE, OrbitControls;
+const hintEl = document.getElementById("hint");
+try{
+  THREE = await import("three");
+  ({ OrbitControls } = await import("three/addons/controls/OrbitControls.js"));
+}catch(err){
+  hintEl.innerHTML = "<strong>3D 載入失敗</strong>：無法載入 three.js（可能是網路限制或 CDN 被擋）。<br>你仍可使用左側選格。";
+  throw err;
+}
+
+/* ===== UI ===== */
+const editor = document.getElementById("editor");
+const countEl = document.getElementById("count");
+const statusEl = document.getElementById("status");
+const slider = document.getElementById("slider");
+const valEl = document.getElementById("val");
+
+const N = 9;
+const selected = new Set();
+const k = (x,y)=>`${x},${y}`;
+const parseKey = (s)=>s.split(",").map(Number);
+const randInt = (a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+const clamp01 = (x)=>Math.max(0, Math.min(1, x));
+const ease = (t)=>{ t=clamp01(t); return t<0.5 ? 2*t*t : 1 - Math.pow(-2*t+2,2)/2; };
+
+function buildGrid(){
+  editor.innerHTML = "";
+  for(let y=0;y<N;y++){
+    for(let x=0;x<N;x++){
+      const d = document.createElement("div");
+      d.className = "sq";
+      d.dataset.x = x;
+      d.dataset.y = y;
+      editor.appendChild(d);
+    }
+  }
+}
+function updateStatus(){
+  countEl.textContent = selected.size;
+  if(selected.size<6) statusEl.innerHTML = `<b>提示：</b>目前 ${selected.size} 格（需要 6 格）。`;
+  else if(selected.size>6) statusEl.innerHTML = `<b>提示：</b>目前 ${selected.size} 格（需要剛好 6 格）。`;
+  else statusEl.innerHTML = `<b>提示：</b>已選 6 格，可以建立 3D。`;
+}
+buildGrid();
+updateStatus();
+
+/* Event delegation for click */
+editor.addEventListener("click", (e)=>{
+  const sq = e.target.closest(".sq");
+  if(!sq) return;
+  const x=+sq.dataset.x, y=+sq.dataset.y;
+  const key=k(x,y);
+  if(selected.has(key)){
+    selected.delete(key);
+    sq.classList.remove("on");
+  }else{
+    selected.add(key);
+    sq.classList.add("on");
+  }
+  updateStatus();
+  clearModel();
+});
+
+document.getElementById("btnClear").addEventListener("click", ()=>{
+  selected.clear();
+  editor.querySelectorAll(".sq.on").forEach(el=>el.classList.remove("on"));
+  updateStatus();
+  clearModel();
+  statusEl.innerHTML = `<b>提示：</b>已清除。`;
+});
+
+/* ===== Net validation ===== */
+const V = {
+  Xp:[ 1,0,0], Xm:[-1,0,0],
+  Yp:[ 0,1,0], Ym:[ 0,-1,0],
+  Zp:[ 0,0,1], Zm:[ 0,0,-1],
+};
+const vEq=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const makeFrame=(u,v)=>({u,v,n:cross(u,v)});
+const neg=(a)=>[-a[0],-a[1],-a[2]];
+function vKey(a){
+  if(vEq(a,V.Xp)) return "Xp";
+  if(vEq(a,V.Xm)) return "Xm";
+  if(vEq(a,V.Yp)) return "Yp";
+  if(vEq(a,V.Ym)) return "Ym";
+  if(vEq(a,V.Zp)) return "Zp";
+  if(vEq(a,V.Zm)) return "Zm";
+  return "???";
+}
+function stepFrame(fr, dir){
+  const {u,v,n}=fr;
+  if(dir==="E") return makeFrame(neg(n), v);
+  if(dir==="W") return makeFrame(n, v);
+  if(dir==="S") return makeFrame(u, n);
+  if(dir==="N") return makeFrame(u, neg(n));
+  throw new Error("bad dir");
+}
+function neighborsOf(cellSet){
+  const m=new Map();
+  for(const s of cellSet){
+    const [x,y]=parseKey(s);
+    const list=[];
+    const cand=[["N",x,y-1],["E",x+1,y],["S",x,y+1],["W",x-1,y]];
+    for(const [dir,nx,ny] of cand){
+      const ns=k(nx,ny);
+      if(cellSet.has(ns)) list.push({dir,key:ns});
+    }
+    m.set(s,list);
+  }
+  return m;
+}
+function isConnected6(cellSet){
+  if(cellSet.size!==6) return {ok:false, why:"需要剛好 6 格。"};
+  const adj=neighborsOf(cellSet);
+  const arr=[...cellSet];
+  const q=[arr[0]];
+  const seen=new Set([arr[0]]);
+  while(q.length){
+    const cur=q.shift();
+    for(const nb of adj.get(cur)){
+      if(!seen.has(nb.key)){ seen.add(nb.key); q.push(nb.key); }
+    }
+  }
+  if(seen.size!==6) return {ok:false, why:"6 格必須以邊相連連成一片。"};
+  return {ok:true, why:""};
+}
+function validateAndFrames(cellSet){
+  const conn=isConnected6(cellSet);
+  if(!conn.ok) return {ok:false, why:conn.why};
+
+  const adj=neighborsOf(cellSet);
+  const root=[...cellSet][0];
+  const start=makeFrame(V.Xp,V.Yp);
+  const frameByCell=new Map([[root,start]]);
+  const q=[root];
+
+  while(q.length){
+    const cur=q.shift();
+    const fr=frameByCell.get(cur);
+    for(const {dir,key:nb} of adj.get(cur)){
+      const nxt=stepFrame(fr,dir);
+      if(!frameByCell.has(nb)){ frameByCell.set(nb,nxt); q.push(nb); }
+      else{
+        const ex=frameByCell.get(nb);
+        if(!vEq(ex.n,nxt.n)||!vEq(ex.u,nxt.u)||!vEq(ex.v,nxt.v)){
+          return {ok:false, why:"摺起來會方向衝突（重疊或對不上）。"};
+        }
+      }
+    }
+  }
+  const used=new Set([...frameByCell.values()].map(fr=>vKey(fr.n)));
+  if(used.size!==6) return {ok:false, why:"摺起來會重疊（兩格落在同一個面）。"};
+  return {ok:true, why:"可以摺成立方體。", root, adj, frameByCell};
+}
+
+/* ===== Three.js scene (mobile optimized) ===== */
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio||1));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2500);
+camera.position.set(200, 180, 240);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.set(0, 55, 0);
+controls.enablePan = false;
+controls.rotateSpeed = 0.7;
+controls.zoomSpeed = 0.9;
+controls.minDistance = 160;
+controls.maxDistance = 520;
+controls.update();
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.45);
+dirLight.position.set(260, 420, 120);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048,2048);
+dirLight.shadow.camera.near = 60;
+dirLight.shadow.camera.far = 1200;
+dirLight.shadow.camera.left = -420;
+dirLight.shadow.camera.right = 420;
+dirLight.shadow.camera.top = 420;
+dirLight.shadow.camera.bottom = -420;
+scene.add(dirLight);
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(1400,1400),
+  new THREE.MeshStandardMaterial({ color:0x0b1228, roughness:0.96, metalness:0.0 })
+);
+floor.rotation.x = -Math.PI/2;
+floor.position.y = 0;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(900, 22, 0x2a3a72, 0x162247);
+grid.position.y = 0.05;
+grid.material.opacity = 0.35;
+grid.material.transparent = true;
+scene.add(grid);
+
+hintEl.textContent = "先選 6 格並建立 3D，再拖動滑桿摺疊。";
+
+/* ===== Folding model (hinge + collision + gap + order) ===== */
+let model = null;
+/*
+model = { group, root, nodeByCell, parent, parentDir, rel, faceSize, thick, gap }
+*/
+function faceColorHex(key){
+  const map = {
+    Zp:0x5fe7d0, Zm:0xffd166,
+    Yp:0xff5d6c, Ym:0xa78bfa,
+    Xm:0x38bdf8, Xp:0x4ade80,
+  };
+  return map[key] ?? 0x7aa2ff;
+}
+function buildSpanningTree(root, adj){
+  const parent=new Map([[root,null]]);
+  const parentDir=new Map();
+  const q=[root];
+  while(q.length){
+    const cur=q.shift();
+    for(const {dir,key:nb} of adj.get(cur)){
+      if(parent.has(nb)) continue;
+      parent.set(nb,cur);
+      parentDir.set(nb,dir);
+      q.push(nb);
+    }
+  }
+  return {parent,parentDir};
+}
+function clearModel(){
+  if(model?.group) scene.remove(model.group);
+  model=null;
+  slider.disabled=true;
+  slider.value=0;
+  valEl.textContent="0";
+  hintEl.textContent = "先選 6 格並建立 3D，再拖動滑桿摺疊。";
+}
+function overlapTooMuch(box1, box2){
+  if(!box1.intersectsBox(box2)) return false;
+  const ix = Math.max(0, Math.min(box1.max.x, box2.max.x) - Math.max(box1.min.x, box2.min.x));
+  const iy = Math.max(0, Math.min(box1.max.y, box2.max.y) - Math.max(box1.min.y, box2.min.y));
+  const iz = Math.max(0, Math.min(box1.max.z, box2.max.z) - Math.max(box1.min.z, box2.min.z));
+  return (ix*iy*iz) > 28;
+}
+
+function buildModelFromSelection(){
+  const res = validateAndFrames(selected);
+  if(!res.ok){
+    statusEl.innerHTML = `<b>結果：</b> <span class="no">不可以</span><br><span class="muted">原因：${res.why}</span>`;
+    clearModel();
+    return;
+  }
+
+  const faceSize = 96; // mobile visibility
+  const thick = 8;
+  const gap = 2.2;     // keep seam gap (not perfectly tight)
+
+  const {root, adj, frameByCell} = res;
+  const [rx,ry]=parseKey(root);
+
+  const rel=new Map();
+  for(const s of selected){
+    const [x,y]=parseKey(s);
+    rel.set(s,{dx:x-rx, dy:y-ry});
+  }
+  const {parent,parentDir}=buildSpanningTree(root, adj);
+
+  const group = new THREE.Group();
+  group.position.set(0, 80, 0);
+  scene.add(group);
+
+  const geo = new THREE.BoxGeometry(faceSize, faceSize, thick);
+  const nodeByCell = new Map();
+
+  for(const s of selected){
+    const fr = frameByCell.get(s);
+    const key = vKey(fr.n);
+    const mat = new THREE.MeshStandardMaterial({
+      color: faceColorHex(key),
+      roughness: 0.72,
+      metalness: 0.05,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    const pivot = new THREE.Group();
+    pivot.add(mesh);
+    nodeByCell.set(s, {pivot, mesh, key});
+  }
+
+  for(const s of selected){
+    const p = parent.get(s);
+    if(p===null) group.add(nodeByCell.get(s).pivot);
+    else nodeByCell.get(p).pivot.add(nodeByCell.get(s).pivot);
+  }
+
+  model = {group, root, nodeByCell, parent, parentDir, rel, faceSize, thick, gap};
+
+  slider.disabled=false;
+  slider.value=0;
+  valEl.textContent="0";
+  hintEl.textContent = "已建立 3D。拖動滑桿摺疊（邊緣會保留縫隙）。";
+  statusEl.innerHTML = `<b>結果：</b> <span class="ok">可以</span><br><span class="muted">已建立 3D。拖動右側滑桿摺疊。</span>`;
+
+  applyFold(0);
+}
+
+function applyFold(pct){
+  if(!model) return;
+  const t = clamp01(pct/100);
+  valEl.textContent = Math.round(pct);
+
+  const {root, nodeByCell, parent, parentDir, rel, faceSize, gap} = model;
+
+  // compute depths to choose lid (fold last)
+  const depth = new Map([[root,0]]);
+  const q=[root];
+  while(q.length){
+    const cur=q.shift();
+    for(const [child,p] of parent.entries()){
+      if(p===cur){
+        depth.set(child, depth.get(cur)+1);
+        q.push(child);
+      }
+    }
+  }
+  let lid=root, maxD=-1;
+  for(const [s,d] of depth.entries()){
+    if(d>maxD){ maxD=d; lid=s; }
+  }
+
+  // schedule: 0..0.70 sides, 0.70..1 lid
+  const tSides = ease(Math.min(1, t/0.70));
+  const tLid = ease(t<=0.70 ? 0 : (t-0.70)/0.30);
+
+  // reset unfolded positions
+  for(const [s,obj] of nodeByCell.entries()){
+    const p = parent.get(s);
+    if(p===null){
+      obj.pivot.position.set(0,0,0);
+      obj.pivot.rotation.set(0,0,0);
+      obj.mesh.position.set(0,0,0);
+      continue;
+    }
+    const {dx,dy} = rel.get(s);
+    const {dx:pdx, dy:pdy} = rel.get(p);
+    const ldx = dx - pdx;
+    const ldy = dy - pdy;
+    obj.pivot.position.set(ldx*faceSize, -ldy*faceSize, 0);
+    obj.pivot.rotation.set(0,0,0);
+    obj.mesh.position.set(0,0,0);
+  }
+
+  // fold hinges with collision clamp
+  for(const [s,obj] of nodeByCell.entries()){
+    const p = parent.get(s);
+    if(p===null) continue;
+
+    const dir = parentDir.get(s);
+    const isLid = (s===lid);
+    const tt = isLid ? tLid : tSides;
+
+    let ang = tt * (Math.PI/2);
+
+    const setFromAngle = (a)=>{
+      obj.mesh.position.set(0,0,0);
+      if(dir==="E"){ obj.mesh.position.x = +(faceSize/2 + gap); obj.pivot.rotation.y = -a; }
+      if(dir==="W"){ obj.mesh.position.x = -(faceSize/2 + gap); obj.pivot.rotation.y = +a; }
+      if(dir==="S"){ obj.mesh.position.y = -(faceSize/2 + gap); obj.pivot.rotation.x = +a; }
+      if(dir==="N"){ obj.mesh.position.y = +(faceSize/2 + gap); obj.pivot.rotation.x = -a; }
+    };
+
+    setFromAngle(ang);
+
+    if(ang>0){
+      const tries = 7;
+      for(let i=0;i<tries;i++){
+        model.group.updateMatrixWorld(true);
+
+        const boxSelf = new THREE.Box3().setFromObject(obj.mesh);
+        let bad=false;
+        for(const [s2,obj2] of nodeByCell.entries()){
+          if(s2===s) continue;
+          const boxOther = new THREE.Box3().setFromObject(obj2.mesh);
+          if(overlapTooMuch(boxSelf, boxOther)){ bad=true; break; }
+        }
+        if(!bad) break;
+        ang *= 0.82;       // "卡住"（reduce angle)
+        setFromAngle(ang);
+      }
+    }
+  }
+
+  if(t > 0.98){
+    model.group.position.y = 82;
+    hintEl.textContent = "接近完成：旋轉視角確認立方體外形（邊緣保留縫隙）。";
+  }else{
+    model.group.position.y = 80;
+    hintEl.textContent = "拖動滑桿摺疊；可用手勢旋轉視角。";
+  }
+}
+
+/* ===== Buttons ===== */
+document.getElementById("btnBuild").addEventListener("click", buildModelFromSelection);
+
+document.getElementById("btnRandomValid").addEventListener("click", ()=>{
+  const nets = [
+    [[0,0],[1,0],[2,0],[1,1],[1,2],[3,0]],
+    [[0,0],[1,0],[2,0],[1,1],[1,2],[1,-1]],
+    [[0,0],[1,0],[2,0],[0,1],[0,2],[-1,0]],
+    [[0,0],[1,0],[2,0],[2,1],[2,2],[3,0]],
+    [[0,0],[1,0],[1,1],[2,1],[3,1],[1,2]],
+    [[0,0],[1,0],[2,0],[2,1],[1,1],[2,-1]],
+    [[0,0],[0,1],[0,2],[1,1],[2,1],[3,1]],
+    [[0,0],[1,0],[2,0],[3,0],[1,1],[1,-1]],
+    [[0,0],[1,0],[1,1],[1,2],[2,0],[3,0]],
+    [[0,0],[1,0],[2,0],[0,1],[1,1],[1,2]],
+    [[0,0],[1,0],[2,0],[0,1],[0,2],[0,3]],
+  ];
+
+  // random transform + place
+  let pts = nets[randInt(0,nets.length-1)].map(([x,y])=>[x,y]);
+  const rot = randInt(0,3);
+  for(let i=0;i<rot;i++) pts = pts.map(([x,y])=>[-y,x]);
+  if(Math.random()<0.5) pts = pts.map(([x,y])=>[-x,y]);
+
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const [x,y] of pts){ minX=Math.min(minX,x); minY=Math.min(minY,y); maxX=Math.max(maxX,x); maxY=Math.max(maxY,y); }
+  pts = pts.map(([x,y])=>[x-minX, y-minY]);
+  const w=maxX-minX+1, h=maxY-minY+1;
+
+  const ox = randInt(0, N-w);
+  const oy = randInt(0, N-h);
+
+  selected.clear();
+  editor.querySelectorAll(".sq.on").forEach(el=>el.classList.remove("on"));
+  for(const [x,y] of pts){
+    const X=ox+x, Y=oy+y;
+    selected.add(k(X,Y));
+    const sq = editor.querySelector(`.sq[data-x="${X}"][data-y="${Y}"]`);
+    if(sq) sq.classList.add("on");
+  }
+  updateStatus();
+  clearModel();
+  statusEl.innerHTML = `<b>提示：</b>已產生可摺圖樣。按「檢查並建立 3D」。`;
+});
+
+slider.addEventListener("input", ()=> applyFold(+slider.value));
+
+document.getElementById("btnResetView").addEventListener("click", ()=>{
+  controls.target.set(0, 55, 0);
+  camera.position.set(200, 180, 240);
+  controls.update();
+});
+
+/* ===== Resize & loop ===== */
+function resize(){
+  const view = document.getElementById("view");
+  const w = view.clientWidth;
+  const h = view.clientHeight;
+  renderer.setSize(w,h,false);
+  camera.aspect = w/h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+function animate(){
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
